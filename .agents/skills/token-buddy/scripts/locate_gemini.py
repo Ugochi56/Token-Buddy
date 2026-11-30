@@ -452,6 +452,7 @@ def main() -> int:
         description="Locate .gemini, compute lifetime token burn, plan quota-aware routing, or install globally."
     )
     parser.add_argument("--burn", action="store_true", help="Compute lifetime, 7d, and 24h token burn from local transcripts.")
+    parser.add_argument("--brief", action="store_true", help="Print only the compact 1-line summary (minimal token/bandwidth footprint).")
     parser.add_argument("--plan", action="store_true", help="Generate quota-aware model & token allocation plan.")
     parser.add_argument("--quotas-file", type=str, help="Path to JSON file from swarm(action='models', all=True).")
     parser.add_argument("--quotas-stdin", action="store_true", help="Read quotas JSON from stdin.")
@@ -478,7 +479,10 @@ def main() -> int:
     else:
         result = info
 
-    print(json.dumps(result, indent=2))
+    if args.brief and isinstance(result, dict) and "summary" in result:
+        print(result["summary"])
+    else:
+        print(json.dumps(result, indent=2))
     return 0
 
 

@@ -26,8 +26,8 @@ Run these two steps when budgeting a session or reporting usage:
    Windows/macOS/Linux and scans `antigravity/brain/*/.system_generated/logs/transcript.jsonl`):
 
 ```bash
-# Lifetime, 7d, and 24h token burn + per-model breakdown + cache hit rate
-python scripts/locate_gemini.py --burn
+# Full JSON burn report (add --brief for minimal 1-line output to save tokens/bandwidth)
+python scripts/locate_gemini.py --burn --brief
 
 # Combine live swarm quotas JSON with local burn for a per-request routing plan
 python scripts/locate_gemini.py --plan --quotas-file <quotas.json>
@@ -89,3 +89,17 @@ Fresh input (not output) is usually 85–95% of real quota burn. Protect against
 - **Flag prompt bloat**: When running `--audit` or reporting usage, flag high
   plugin counts (>5 global plugins) and long chats (>45 steps) driving cache-miss
   spikes.
+
+## 5. Low-Data / Hotspot Mode (Save Internet Bandwidth)
+
+Activate whenever the user mentions being on a **hotspot, metered connection, or
+low-data mode** (`dashboard.py` & `locate_gemini.py` already use `0 KB` internet):
+
+- **No unrequested network traffic**: Never run `search_web`, `browser` subagent,
+  remote fetches, or package installs (`npm`/`pip`/`uv`) unless explicitly asked.
+- **Minimize API round-trips**: Batch tool calls into a single turn; handle T0/T1
+  requests directly without spawning subagents.
+- **Shrink request payloads**: Cap `read_file` to `<= 80` lines, truncate shell
+  output to `<= 20` lines, use `locate_gemini.py --burn --brief`, keep replies
+  terse, and suggest `/compact` every ~25 steps.
+- **Skip images/screenshots** unless strictly needed.
