@@ -1,0 +1,18 @@
+{
+  "name": "token-buddy",
+  "displayName": "Token Buddy",
+  "version": "2.0.0",
+  "description": "Adaptive token budgeting, live model quota tracking, quota-aware slash-command guidance, and a colorful ASCII CLI dashboard for Google Antigravity.",
+  "logo": "assets/token-buddy-banner.webp",
+  "author": {
+    "name": "Ugochukwu Ofuzor",
+    "url": "https://github.com/Ugochi56"
+  },
+  "homepage": "https://github.com/Ugochi56/Token-Buddy",
+  "repository": "https://github.com/Ugochi56/Token-Buddy",
+  "suggestedPrompts": [
+    "Check my live model quotas and last 24h token burn",
+    "Turn on Token Buddy low-data mode for my hotspot",
+    "Audit my prompt overhead and recommend the best model for my next task"
+  ]
+}

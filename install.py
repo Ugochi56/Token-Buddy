@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Token Buddy installer for Antigravity (Windows, macOS, Linux).
+"""Token Buddy v2 native Antigravity plugin installer (Windows, macOS, Linux).
 
-Auto-detects the user's .gemini directory, installs the `token-budget` skill
-globally, registers the tiny always-on Token Buddy rule in `<gemini>/config/GEMINI.md`,
-creates a `token-buddy` CLI launcher, and launches the dashboard once.
+Auto-detects the user's .gemini directory, installs Token Buddy as a native
+Antigravity plugin (`<gemini>/config/plugins/token-buddy/`) bundling its skill,
+always-on rules (`rules/AGENTS.md`), manifest (`plugin.json`), and logo, cleans
+up any legacy loose v1 skill/GEMINI.md entries, creates the `token-buddy` CLI
+launcher, and launches the dashboard once.
 
 Usage:
   python install.py
@@ -30,41 +32,25 @@ import locate_gemini as lg  # noqa: E402
 
 RULE_START = "<!-- TOKEN-BUDDY:START -->"
 RULE_END = "<!-- TOKEN-BUDDY:END -->"
-RULE_BLOCK = f"""{RULE_START}
-## Token Buddy (Always-On Token Discipline)
-- **Match compute to complexity**: Keep T0/T1 answers brief; escalate only when needed.
-- **Delegate bulk work**: Use `invoke_subagent` with `Model: "flash_lite"` for file/symbol scans & log summaries, and `Model: "flash"` for multi-file research (`research`). Require compact bullet returns (`file:line` refs, no raw file dumps).
-- **Lean context & cache protection**: Read targeted line ranges (`StartLine`/`EndLine`), filter noisy shell output, keep raw dumps inside subagents, and proactively suggest `/compact` every ~40 steps, before switching models, or when starting a new feature.
-- **Token usage & quotas**: Whenever the user asks about token usage, burn, model quotas, or Token Buddy, use the `token-buddy` skill (`swarm(action="models", all=True)` + `locate_gemini.py --burn --brief`), save live quotas to `<gemini>/config/token_buddy_quotas.json`, and report the live summary.
-- **Hotspot / low-data mode**: Whenever the user mentions hotspot, metered data, or low-data mode, activate `token-buddy` Low-Data Mode (no unrequested web/browser/package fetches, `<=80`-line reads, `<=20`-line shell output, `/compact` every ~25 steps).
-{RULE_END}"""
 
 
-def _upsert_global_rule(config_dir: Path) -> Path:
-    config_dir.mkdir(parents=True, exist_ok=True)
+def _cleanup_legacy_v1(config_dir: Path, skills_dir: Path) -> None:
+    """Remove legacy v1 loose skill copies and GEMINI.md block to avoid duplicates."""
+    for legacy_name in ("token-buddy", "token-budget"):
+        legacy_dir = skills_dir / legacy_name
+        if legacy_dir.exists():
+            shutil.rmtree(legacy_dir)
+
     gemini_md = config_dir / "GEMINI.md"
-    existing = gemini_md.read_text(encoding="utf-8") if gemini_md.is_file() else ""
-    pattern = re.compile(rf"{re.escape(RULE_START)}.*?{re.escape(RULE_END)}", re.DOTALL)
-    if pattern.search(existing):
-        updated = pattern.sub(RULE_BLOCK, existing)
-    else:
-        sep = "\n\n" if existing.strip() else ""
-        updated = existing.rstrip() + sep + RULE_BLOCK + "\n"
-    gemini_md.write_text(updated, encoding="utf-8")
-    return gemini_md
-
-
-def _remove_global_rule(config_dir: Path) -> None:
-    gemini_md = config_dir / "GEMINI.md"
-    if not gemini_md.is_file():
-        return
-    existing = gemini_md.read_text(encoding="utf-8")
-    pattern = re.compile(rf"\n?{re.escape(RULE_START)}.*?{re.escape(RULE_END)}\n?", re.DOTALL)
-    cleaned = pattern.sub("\n", existing).strip()
-    if cleaned:
-        gemini_md.write_text(cleaned + "\n", encoding="utf-8")
-    else:
-        gemini_md.unlink()
+    if gemini_md.is_file():
+        existing = gemini_md.read_text(encoding="utf-8")
+        pattern = re.compile(rf"\n?{re.escape(RULE_START)}.*?{re.escape(RULE_END)}\n?", re.DOTALL)
+        if pattern.search(existing):
+            cleaned = pattern.sub("\n", existing).strip()
+            if cleaned:
+                gemini_md.write_text(cleaned + "\n", encoding="utf-8")
+            else:
+                gemini_md.unlink()
 
 
 def _create_launcher(dashboard_path: Path) -> Path | None:
@@ -93,31 +79,48 @@ def install() -> int:
     info = lg.locate_gemini()
     config_dir = Path(str(info["config_dir"]))
     skills_dir = Path(str(info["skills_dir"]))
-    dest = skills_dir / "token-buddy"
-    legacy = skills_dir / "token-budget"
+    plugins_dir = Path(str(info["plugins_dir"]))
+    plugin_dest = plugins_dir / "token-buddy"
 
-    skills_dir.mkdir(parents=True, exist_ok=True)
-    if legacy.exists():
-        shutil.rmtree(legacy)
-    if dest.exists():
-        shutil.rmtree(dest)
-    shutil.copytree(SKILL_SRC, dest)
+    _cleanup_legacy_v1(config_dir, skills_dir)
 
-    gemini_md = _upsert_global_rule(config_dir)
-    dashboard_path = dest / "scripts" / "dashboard.py"
+    plugins_dir.mkdir(parents=True, exist_ok=True)
+    if plugin_dest.exists():
+        shutil.rmtree(plugin_dest)
+    plugin_dest.mkdir(parents=True, exist_ok=True)
+
+    # Copy native plugin manifest, rules, README, logo, and skill
+    for rel in ("plugin.json", "README.md"):
+        src_file = REPO_ROOT / rel
+        if src_file.is_file():
+            shutil.copy2(src_file, plugin_dest / rel)
+
+    rules_src = REPO_ROOT / "rules" / "AGENTS.md"
+    if rules_src.is_file():
+        (plugin_dest / "rules").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(rules_src, plugin_dest / "rules" / "AGENTS.md")
+
+    logo_src = REPO_ROOT / "assets" / "token-buddy-banner.webp"
+    if logo_src.is_file():
+        (plugin_dest / "assets").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(logo_src, plugin_dest / "assets" / "token-buddy-banner.webp")
+
+    skill_dest = plugin_dest / "skills" / "token-buddy"
+    shutil.copytree(SKILL_SRC, skill_dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+    dashboard_path = skill_dest / "scripts" / "dashboard.py"
     shim = _create_launcher(dashboard_path)
 
-    print("Token Buddy installed (auto-enabled globally)!")
+    print("Token Buddy v2 installed as a native Antigravity plugin!")
     print(f"  Detected .gemini : {info['gemini_root']}")
-    print(f"  Skill installed  : {dest}")
-    print(f"  Always-on rule   : {gemini_md}")
+    print(f"  Plugin installed : {plugin_dest}")
+    print("  Manage in UI     : /plugin -> Token Buddy (enable/disable in 1 click)")
     if shim:
         print(f"  CLI launcher     : {shim}")
         path_entries = [p.lower() for p in os.environ.get("PATH", "").split(os.pathsep)]
         if str(shim.parent).lower() not in path_entries:
             print(f"  Note: Add {shim.parent} to your PATH to run `token-buddy` directly.")
 
-    # Auto-run the dashboard once so the user immediately sees their live stats
     subprocess.run([sys.executable, str(dashboard_path)], check=False)
     return 0
 
@@ -125,14 +128,15 @@ def install() -> int:
 def uninstall() -> int:
     info = lg.locate_gemini()
     config_dir = Path(str(info["config_dir"]))
-    for name in ("token-buddy", "token-budget"):
-        dest = Path(str(info["skills_dir"])) / name
-        if dest.exists():
-            shutil.rmtree(dest)
-            print(f"Removed skill: {dest}")
+    skills_dir = Path(str(info["skills_dir"]))
+    plugins_dir = Path(str(info["plugins_dir"]))
 
-    _remove_global_rule(config_dir)
-    print(f"Cleaned always-on rule from: {config_dir / 'GEMINI.md'}")
+    plugin_dest = plugins_dir / "token-buddy"
+    if plugin_dest.exists():
+        shutil.rmtree(plugin_dest)
+        print(f"Removed plugin: {plugin_dest}")
+
+    _cleanup_legacy_v1(config_dir, skills_dir)
 
     bin_dir = Path.home() / ".local" / "bin"
     for name in ("token-buddy.cmd", "token-buddy"):
@@ -144,8 +148,8 @@ def uninstall() -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Install or uninstall Token Buddy for Antigravity.")
-    parser.add_argument("--uninstall", action="store_true", help="Remove Token Buddy global skill, rule, and launcher.")
+    parser = argparse.ArgumentParser(description="Install or uninstall Token Buddy v2 for Antigravity.")
+    parser.add_argument("--uninstall", action="store_true", help="Remove Token Buddy plugin and launcher.")
     args = parser.parse_args()
     return uninstall() if args.uninstall else install()
 

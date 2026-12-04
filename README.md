@@ -38,11 +38,12 @@
 
 ## Features
 
-- **Auto-discovers `.gemini`** across Windows, macOS, and Linux (`GEMINI_HOME`, `ANTIGRAVITY_HOME`, `~`, `USERPROFILE`/`APPDATA`, `XDG_CONFIG_HOME`).
-- **Live accessible models & quota pools**: Reads live remaining quota percentages and reset timers via Antigravity's `swarm(action="models", all=True)`.
-- **Lifetime, 7-day, 24-hour & active-chat burn**: Scans local Antigravity transcripts (`antigravity/brain/*/.system_generated/logs/transcript.jsonl`) with zero external dependencies.
-- **Complexity-based model tiering (`T0`–`T3`)**: Routes bulk file scanning and routine research to `flash_lite` / `flash` subagents with compact return contracts, reserving flagship models for core reasoning.
-- **Colorful ASCII CLI dashboard**: 24-bit TrueColor ANSI terminal UI with `--watch` live refresh and `--details` per-model breakdown.
+- **Native Antigravity Plugin (`/plugin`)**: Bundles the skill, always-on rules (`rules/AGENTS.md`), manifest (`plugin.json`), and logo into one clean unit — enable or disable in 1 click with zero manual `GEMINI.md` edits.
+- **Quota-Aware Slash Command Advisor**: Proactively suggests `/compact`, `/plan`, `/grill-me`, `/learn`, and `/schedule` at the exact moments they save tokens, and checks live quotas before recommending heavy multi-agent modes (`/teamwork`, `/boost`, `/goal`).
+- **Complexity Tiering (`T0`–`T3`) & `run_workflow` Fan-Out**: Routes 1–2 targeted scans to `flash_lite` / `flash` subagents and 5+ independent parallel targets to Antigravity's native `run_workflow`, keeping parent context lean.
+- **Low-Data / Hotspot Mode**: Say *"I'm on hotspot"* or *"low-data mode"* to block unrequested web/package traffic, cap reads/logs, and shrink API payloads.
+- **Auto-discovers `.gemini` & Live Burn**: Scans local transcripts (`0 KB` internet) for lifetime, 7-day, 24-hour, and active-chat burn alongside live model quota pools.
+- **Colorful ASCII CLI Dashboard**: 24-bit TrueColor ANSI terminal UI with `--watch` live refresh, `--details` breakdown, and automatic `SAVINGS ALERTS`.
 
 ## Quick Install (1 Command — No Git Clone Needed)
 
@@ -65,8 +66,8 @@ npx skills add Ugochi56/Token-Buddy
 
 The one-line installer automatically:
 1. Locates your `.gemini` directory on Windows, macOS, or Linux.
-2. Installs the `token-buddy` skill globally to `<gemini>/config/skills/token-buddy/`.
-3. Adds a tiny (~130-token) always-on rule to `<gemini>/config/GEMINI.md` so Token Buddy **runs automatically in every chat** and answers whenever you ask about your token usage or quotas.
+2. Installs **Token Buddy v2** as a native plugin at `<gemini>/config/plugins/token-buddy/` (migrating any older v1 loose files cleanly).
+3. Enables always-on token discipline via `rules/AGENTS.md` (toggleable anytime via `/plugin`).
 4. Creates the `token-buddy` CLI command in `~/.local/bin/` and launches your dashboard immediately.
 
 ## CLI Dashboard Usage

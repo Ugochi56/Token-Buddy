@@ -1,10 +1,10 @@
 #!/usr/bin/env sh
-# Token Buddy 1-line installer for macOS & Linux
+# Token Buddy v2 1-line native plugin installer for macOS & Linux
 # Usage: curl -fsSL https://raw.githubusercontent.com/Ugochi56/Token-Buddy/main/install.sh | sh
 
 set -eu
 
-RAW_BASE="https://raw.githubusercontent.com/Ugochi56/Token-Buddy/main/.agents/skills/token-buddy"
+REPO_RAW="https://raw.githubusercontent.com/Ugochi56/Token-Buddy/main"
 
 # Auto-detect .gemini root
 GEMINI_ROOT=""
@@ -18,46 +18,45 @@ done
 [ -n "$GEMINI_ROOT" ] || GEMINI_ROOT="$HOME/.gemini"
 
 CONFIG_DIR="$GEMINI_ROOT/config"
-rm -rf "$CONFIG_DIR/skills/token-budget"
-DEST="$CONFIG_DIR/skills/token-buddy"
-mkdir -p "$DEST/scripts" "$DEST/references"
 
-echo "Installing Token Buddy into $DEST ..."
-for f in SKILL.md references/complexity-rubric.md scripts/locate_gemini.py scripts/dashboard.py; do
-  curl -fsSL "$RAW_BASE/$f" -o "$DEST/$f"
-done
-
-# Upsert tiny always-on rule in <gemini>/config/GEMINI.md so Token Buddy auto-runs in every chat
+# Clean up legacy v1 loose skills & GEMINI.md block to prevent duplicates
+rm -rf "$CONFIG_DIR/skills/token-buddy" "$CONFIG_DIR/skills/token-budget"
 GEMINI_MD="$CONFIG_DIR/GEMINI.md"
-python3 - "$GEMINI_MD" <<'PYEOF'
+if [ -f "$GEMINI_MD" ]; then
+  python3 - "$GEMINI_MD" <<'PYEOF'
 import re, sys
 from pathlib import Path
-
 p = Path(sys.argv[1])
-start, end = "<!-- TOKEN-BUDDY:START -->", "<!-- TOKEN-BUDDY:END -->"
-block = f"""{start}
-## Token Buddy (Always-On Token Discipline)
-- **Match compute to complexity**: Keep T0/T1 answers brief; escalate only when needed.
-- **Delegate bulk work**: Use `invoke_subagent` with `Model: "flash_lite"` for file/symbol scans & log summaries, and `Model: "flash"` for multi-file research (`research`). Require compact bullet returns (`file:line` refs, no raw file dumps).
-- **Lean context & cache protection**: Read targeted line ranges (`StartLine`/`EndLine`), filter noisy shell output, keep raw dumps inside subagents, and proactively suggest `/compact` every ~40 steps, before switching models, or when starting a new feature.
-- **Token usage & quotas**: Whenever the user asks about token usage, burn, model quotas, or Token Buddy, use the `token-buddy` skill (`swarm(action="models", all=True)` + `locate_gemini.py --burn --brief`), save live quotas to `<gemini>/config/token_buddy_quotas.json`, and report the live summary.
-- **Hotspot / low-data mode**: Whenever the user mentions hotspot, metered data, or low-data mode, activate `token-buddy` Low-Data Mode (no unrequested web/browser/package fetches, `<=80`-line reads, `<=20`-line shell output, `/compact` every ~25 steps).
-{end}"""
-
-existing = p.read_text(encoding="utf-8") if p.is_file() else ""
-pat = re.compile(rf"{re.escape(start)}.*?{re.escape(end)}", re.DOTALL)
-if pat.search(existing):
-    updated = pat.sub(block, existing)
-else:
-    sep = "\n\n" if existing.strip() else ""
-    updated = existing.rstrip() + sep + block + "\n"
-p.write_text(updated, encoding="utf-8")
+txt = p.read_text(encoding="utf-8")
+pat = re.compile(r"\n?<!-- TOKEN-BUDDY:START -->.*?<!-- TOKEN-BUDDY:END -->\n?", re.DOTALL)
+if pat.search(txt):
+    cleaned = pat.sub("\n", txt).strip()
+    if cleaned:
+        p.write_text(cleaned + "\n", encoding="utf-8")
+    else:
+        p.unlink()
 PYEOF
+fi
+
+# Install native Antigravity plugin bundle
+PLUGIN_DEST="$CONFIG_DIR/plugins/token-buddy"
+SKILL_DEST="$PLUGIN_DEST/skills/token-buddy"
+mkdir -p "$PLUGIN_DEST/rules" "$PLUGIN_DEST/assets" "$SKILL_DEST/scripts" "$SKILL_DEST/references"
+
+echo "Installing Token Buddy v2 plugin into $PLUGIN_DEST ..."
+curl -fsSL "$REPO_RAW/plugin.json" -o "$PLUGIN_DEST/plugin.json"
+curl -fsSL "$REPO_RAW/README.md" -o "$PLUGIN_DEST/README.md"
+curl -fsSL "$REPO_RAW/rules/AGENTS.md" -o "$PLUGIN_DEST/rules/AGENTS.md"
+curl -fsSL "$REPO_RAW/assets/token-buddy-banner.webp" -o "$PLUGIN_DEST/assets/token-buddy-banner.webp"
+curl -fsSL "$REPO_RAW/.agents/skills/token-buddy/SKILL.md" -o "$SKILL_DEST/SKILL.md"
+curl -fsSL "$REPO_RAW/.agents/skills/token-buddy/references/complexity-rubric.md" -o "$SKILL_DEST/references/complexity-rubric.md"
+curl -fsSL "$REPO_RAW/.agents/skills/token-buddy/scripts/locate_gemini.py" -o "$SKILL_DEST/scripts/locate_gemini.py"
+curl -fsSL "$REPO_RAW/.agents/skills/token-buddy/scripts/dashboard.py" -o "$SKILL_DEST/scripts/dashboard.py"
 
 # Create `token-buddy` CLI launcher
 BIN_DIR="$HOME/.local/bin"
 mkdir -p "$BIN_DIR"
-DASHBOARD="$DEST/scripts/dashboard.py"
+DASHBOARD="$SKILL_DEST/scripts/dashboard.py"
 SHIM="$BIN_DIR/token-buddy"
 cat > "$SHIM" <<EOF
 #!/usr/bin/env sh
@@ -66,9 +65,9 @@ EOF
 chmod +x "$SHIM"
 
 echo ""
-echo "Token Buddy installed (auto-enabled in all Antigravity chats)!"
-echo "  Skill    : $DEST"
-echo "  Rule     : $GEMINI_MD"
+echo "Token Buddy v2 installed as a native Antigravity plugin!"
+echo "  Plugin   : $PLUGIN_DEST"
+echo "  Manage   : /plugin -> Token Buddy (enable/disable in 1 click)"
 echo "  Launcher : $SHIM"
 case ":${PATH:-}:" in
   *":$BIN_DIR:"*) echo "  Live CLI : token-buddy --watch 5" ;;

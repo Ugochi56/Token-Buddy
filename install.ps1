@@ -1,9 +1,9 @@
-# Token Buddy 1-line installer for Windows PowerShell
+# Token Buddy v2 1-line native plugin installer for Windows PowerShell
 # Usage: irm https://raw.githubusercontent.com/Ugochi56/Token-Buddy/main/install.ps1 | iex
 
 $ErrorActionPreference = "Stop"
 
-$RawBase = "https://raw.githubusercontent.com/Ugochi56/Token-Buddy/main/.agents/skills/token-buddy"
+$RepoRaw = "https://raw.githubusercontent.com/Ugochi56/Token-Buddy/main"
 
 # Auto-detect .gemini root
 $Candidates = @()
@@ -22,60 +22,61 @@ foreach ($c in $Candidates | Select-Object -Unique) {
 if (-not $GeminiRoot) { $GeminiRoot = Join-Path $HOME ".gemini" }
 
 $ConfigDir = Join-Path $GeminiRoot "config"
-$LegacyDest = Join-Path $ConfigDir "skills\token-budget"
-if (Test-Path $LegacyDest) { Remove-Item -Recurse -Force $LegacyDest }
-$Dest = Join-Path $ConfigDir "skills\token-buddy"
-New-Item -ItemType Directory -Force -Path (Join-Path $Dest "scripts") | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $Dest "references") | Out-Null
 
-$Files = @(
-    "SKILL.md",
-    "references/complexity-rubric.md",
-    "scripts/locate_gemini.py",
-    "scripts/dashboard.py"
+# Clean up legacy v1 loose skills & GEMINI.md block to prevent duplicates
+foreach ($legacy in @("token-buddy", "token-budget")) {
+    $LegacyDir = Join-Path $ConfigDir "skills\$legacy"
+    if (Test-Path $LegacyDir) { Remove-Item -Recurse -Force $LegacyDir }
+}
+$GeminiMd = Join-Path $ConfigDir "GEMINI.md"
+if (Test-Path $GeminiMd) {
+    $Existing = Get-Content -Raw -Path $GeminiMd
+    $Pattern = "(?s)\r?\n?<!-- TOKEN-BUDDY:START -->.*?<!-- TOKEN-BUDDY:END -->\r?\n?"
+    if ($Existing -match $Pattern) {
+        $Cleaned = ([regex]::Replace($Existing, $Pattern, "`r`n")).Trim()
+        if ($Cleaned.Length -gt 0) {
+            Set-Content -Path $GeminiMd -Value ($Cleaned + "`r`n") -Encoding UTF8
+        } else {
+            Remove-Item -Force $GeminiMd
+        }
+    }
+}
+
+# Install native Antigravity plugin bundle
+$PluginDest = Join-Path $ConfigDir "plugins\token-buddy"
+$SkillDest = Join-Path $PluginDest "skills\token-buddy"
+New-Item -ItemType Directory -Force -Path (Join-Path $PluginDest "rules") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $PluginDest "assets") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $SkillDest "scripts") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $SkillDest "references") | Out-Null
+
+$Downloads = @(
+    @{ Url = "$RepoRaw/plugin.json"; Out = (Join-Path $PluginDest "plugin.json") },
+    @{ Url = "$RepoRaw/README.md"; Out = (Join-Path $PluginDest "README.md") },
+    @{ Url = "$RepoRaw/rules/AGENTS.md"; Out = (Join-Path $PluginDest "rules\AGENTS.md") },
+    @{ Url = "$RepoRaw/assets/token-buddy-banner.webp"; Out = (Join-Path $PluginDest "assets\token-buddy-banner.webp") },
+    @{ Url = "$RepoRaw/.agents/skills/token-buddy/SKILL.md"; Out = (Join-Path $SkillDest "SKILL.md") },
+    @{ Url = "$RepoRaw/.agents/skills/token-buddy/references/complexity-rubric.md"; Out = (Join-Path $SkillDest "references\complexity-rubric.md") },
+    @{ Url = "$RepoRaw/.agents/skills/token-buddy/scripts/locate_gemini.py"; Out = (Join-Path $SkillDest "scripts\locate_gemini.py") },
+    @{ Url = "$RepoRaw/.agents/skills/token-buddy/scripts/dashboard.py"; Out = (Join-Path $SkillDest "scripts\dashboard.py") }
 )
 
-Write-Host "Installing Token Buddy into $Dest ..." -ForegroundColor Cyan
-foreach ($f in $Files) {
-    $OutFile = Join-Path $Dest ($f -replace "/", "\")
-    Invoke-RestMethod -Uri "$RawBase/$f" -OutFile $OutFile
+Write-Host "Installing Token Buddy v2 plugin into $PluginDest ..." -ForegroundColor Cyan
+foreach ($item in $Downloads) {
+    Invoke-RestMethod -Uri $item.Url -OutFile $item.Out
 }
-
-# Upsert tiny always-on rule in <gemini>/config/GEMINI.md so Token Buddy auto-runs in every chat
-$GeminiMd = Join-Path $ConfigDir "GEMINI.md"
-$RuleBlock = @"
-<!-- TOKEN-BUDDY:START -->
-## Token Buddy (Always-On Token Discipline)
-- **Match compute to complexity**: Keep T0/T1 answers brief; escalate only when needed.
-- **Delegate bulk work**: Use ``invoke_subagent`` with ``Model: "flash_lite"`` for file/symbol scans & log summaries, and ``Model: "flash"`` for multi-file research (``research``). Require compact bullet returns (``file:line`` refs, no raw file dumps).
-- **Lean context & cache protection**: Read targeted line ranges (``StartLine``/``EndLine``), filter noisy shell output, keep raw dumps inside subagents, and proactively suggest ``/compact`` every ~40 steps, before switching models, or when starting a new feature.
-- **Token usage & quotas**: Whenever the user asks about token usage, burn, model quotas, or Token Buddy, use the ``token-buddy`` skill (``swarm(action="models", all=True)`` + ``locate_gemini.py --burn --brief``), save live quotas to ``<gemini>/config/token_buddy_quotas.json``, and report the live summary.
-- **Hotspot / low-data mode**: Whenever the user mentions hotspot, metered data, or low-data mode, activate ``token-buddy`` Low-Data Mode (no unrequested web/browser/package fetches, ``<=80``-line reads, ``<=20``-line shell output, ``/compact`` every ~25 steps).
-<!-- TOKEN-BUDDY:END -->
-"@
-
-$Existing = if (Test-Path $GeminiMd) { Get-Content -Raw -Path $GeminiMd } else { "" }
-$Pattern = "(?s)<!-- TOKEN-BUDDY:START -->.*?<!-- TOKEN-BUDDY:END -->"
-if ($Existing -match $Pattern) {
-    $Updated = [regex]::Replace($Existing, $Pattern, $RuleBlock)
-} elseif ($Existing.Trim().Length -gt 0) {
-    $Updated = $Existing.TrimEnd() + "`r`n`r`n" + $RuleBlock + "`r`n"
-} else {
-    $Updated = $RuleBlock + "`r`n"
-}
-Set-Content -Path $GeminiMd -Value $Updated -Encoding UTF8
 
 # Create `token-buddy` CLI launcher
 $BinDir = Join-Path $HOME ".local\bin"
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-$Dashboard = Join-Path $Dest "scripts\dashboard.py"
+$Dashboard = Join-Path $SkillDest "scripts\dashboard.py"
 $Shim = Join-Path $BinDir "token-buddy.cmd"
 "@echo off`r`npython `"$Dashboard`" %*`r`n" | Set-Content -Path $Shim -Encoding ASCII
 
 Write-Host ""
-Write-Host "Token Buddy installed (auto-enabled in all Antigravity chats)!" -ForegroundColor Green
-Write-Host "  Skill    : $Dest"
-Write-Host "  Rule     : $GeminiMd"
+Write-Host "Token Buddy v2 installed as a native Antigravity plugin!" -ForegroundColor Green
+Write-Host "  Plugin   : $PluginDest"
+Write-Host "  Manage   : /plugin -> Token Buddy (enable/disable in 1 click)"
 Write-Host "  Launcher : $Shim"
 if (($env:PATH -split ";") -notcontains $BinDir) {
     Write-Host "  Note     : Add $BinDir to PATH, or run: python `"$Dashboard`"" -ForegroundColor Yellow
